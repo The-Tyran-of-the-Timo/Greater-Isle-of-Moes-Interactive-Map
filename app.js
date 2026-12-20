@@ -41,7 +41,7 @@ const layerConfigs = [
       'fill-color': '#114413',
       'fill-opacity': 0.4
     },
-    popupFields: ['name', 'type', 'description'],
+    popupFields: ['Name'],
     labelField: 'name'
   },
 
@@ -54,7 +54,7 @@ const layerConfigs = [
       'line-color': '#1E88E5',
       'line-width': 2
     },
-    popupFields: ['name', 'length'],
+    popupFields: ['River', 'Catchment', 'Length'],
     labelField: 'name'
   },
 
@@ -419,15 +419,20 @@ map.on('load', async () => {
 
       let html = `<div style="font-family:sans-serif;font-size:12px;max-width:250px;">`;
 
-      const keys = Object.keys(props);
+      const layerConfig = layerConfigs.find(
+        l => `${l.id}-layer` === features[0].layer.id
+      );
 
-      if (!keys.length) {
+      const fields = layerConfig?.popupFields || [];
+
+      if (fields.length === 0) {
         html += `<i>No attributes available</i>`;
       } else {
 
-        for (const k of keys) {
+        for (const k of fields) {
 
           const v = props[k];
+
           if (v === null || v === undefined || v === '') continue;
 
           html += `<div><b>${k}:</b> ${String(v)}</div>`;
