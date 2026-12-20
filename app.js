@@ -72,7 +72,7 @@ const layerConfigs = [
         ['linear'],
         ['get', 'Elevation'],
         -5, '#67C1BF',
-        0, '#67C1BF',
+        0, '#ABD29B',
         5, '#ABD29B',
         100, '#DAE49B',
         200, '#FFF9C7',
