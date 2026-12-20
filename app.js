@@ -5,63 +5,7 @@
 // LAYER CONFIGURATION
 // -------------------------
 const layerConfigs = [
-  {
-    id: 'parks',
-    visible: false,
-    source: { type: 'geojson', data: 'data/GIM_Parks.geojson' },
-    type: 'fill',
-    style: {
-      'fill-color': '#4CAF50',
-      'fill-opacity': 0.4
-    },
-    popupFields: ['name', 'type', 'description'],
-    labelField: 'name'
-  },
-
-  {
-    id: 'river',
-    visible: false,
-    source: { type: 'geojson', data: 'data/GIM_river.geojson' },
-    type: 'line',
-    style: {
-      'line-color': '#1E88E5',
-      'line-width': 2
-    },
-    popupFields: ['name', 'length'],
-    labelField: 'name'
-  },
-
-  {
-    id: 'poi',
-    visible: false,
-    source: { type: 'geojson', data: 'data/GIM_POI.geojson' },
-    type: 'circle',
-    style: {
-      'circle-radius': 5,
-      'circle-color': '#ff5722'
-    },
-    popupFields: ['name', 'Description', 'Type'],
-    labelField: 'name',
-
-    filters: {
-      category: ['City', 'Village', 'Peak', 'Structure']
-    }
-  },
-
-  {
-    id: 'outline',
-    visible: false,
-    source: { type: 'geojson', data: 'data/GIM_outline_box.geojson' },
-    type: 'line',
-    style: {
-      'line-color': '#000000',
-      'line-width': 2
-    },
-    popupFields: [],
-    labelField: null
-  },
-
-  {
+    {
     id: 'elevation',
     visible: true,
     source: { type: 'geojson', data: 'data/GIM_elevation.geojson' },
@@ -86,7 +30,86 @@ const layerConfigs = [
     },
     popupFields: ['Elevation'],
     labelField: null
-  }
+  },
+
+  {
+    id: 'parks',
+    visible: false,
+    source: { type: 'geojson', data: 'data/GIM_Parks.geojson' },
+    type: 'fill',
+    style: {
+      'fill-color': '#114413',
+      'fill-opacity': 0.4
+    },
+    popupFields: ['name', 'type', 'description'],
+    labelField: 'name'
+  },
+
+  {
+    id: 'river',
+    visible: false,
+    source: { type: 'geojson', data: 'data/GIM_river.geojson' },
+    type: 'line',
+    style: {
+      'line-color': '#1E88E5',
+      'line-width': 2
+    },
+    popupFields: ['name', 'length'],
+    labelField: 'name'
+  },
+
+  {
+    id: 'poi',
+    visible: false,
+    source: {
+      type: 'geojson',
+      data: 'data/GIM_POI.geojson'
+    },
+    type: 'circle',
+    style: {
+      'circle-radius': [
+        'match',
+        ['get', 'Type'],
+        'City', 4,
+        'Village', 3,
+        'Peak', 3,
+        'Structure', 3,
+        3
+      ],
+
+      'circle-color': [
+        'match',
+        ['get', 'Type'],
+        'City', '#e53935',
+        'Village', '#e53935',
+        'Peak', '#2b2b2b',
+        'Structure', '#673ab7',
+        '#888888'
+      ],
+
+      'circle-stroke-width': 0.5,
+      'circle-stroke-color': '#000000'
+    },
+    popupFields: ['name', 'Description', 'Type'],
+    labelField: 'name',
+
+    filters: {
+      category: ['City', 'Village', 'Peak', 'Structure']
+    }
+  },
+
+  {
+    id: 'outline',
+    visible: false,
+    source: { type: 'geojson', data: 'data/GIM_outline_box.geojson' },
+    type: 'line',
+    style: {
+      'line-color': '#000000',
+      'line-width': 2
+    },
+    popupFields: [],
+    labelField: null
+  },
 ];
 
 // -------------------------
