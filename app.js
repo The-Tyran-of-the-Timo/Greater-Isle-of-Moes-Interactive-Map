@@ -70,15 +70,21 @@ const layerConfigs = [
       'fill-color': [
         'interpolate',
         ['linear'],
-        ['get', 'height'],
-        0, '#d9f0ff',
-        100, '#74c0fc',
-        300, '#339af0',
-        600, '#1c7ed6'
+        ['get', 'Elevation'],
+        -5, '#67C1BF',
+        0, '#67C1BF',
+        5, '#ABD29B',
+        100, '#DAE49B',
+        200, '#FFF9C7',
+        500, '#FEE697',
+        1000, '#FED27B',
+        1500, '#FABE5E',
+        2000, '#F8A942',
+        3000, '#F29200',        
       ],
-      'fill-opacity': 0.5
+      'fill-opacity': 1.0
     },
-    popupFields: ['height'],
+    popupFields: ['Elevation'],
     labelField: null
   }
 ];
