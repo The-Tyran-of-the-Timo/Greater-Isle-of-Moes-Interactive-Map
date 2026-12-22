@@ -7,6 +7,7 @@
 const layerConfigs = [
     {
     id: 'elevation',
+    group: 'Physical Geography',
     visible: true,
     source: { type: 'geojson', data: 'data/GIM_elevation.geojson' },
     type: 'fill',
@@ -34,6 +35,7 @@ const layerConfigs = [
 
   {
     id: 'parks',
+    group: 'Physical Geography',
     visible: false,
     source: { type: 'geojson', data: 'data/GIM_Parks.geojson' },
     type: 'fill',
@@ -47,6 +49,7 @@ const layerConfigs = [
 
   {
     id: 'river',
+    group: 'Physical Geography',
     visible: false,
     source: { type: 'geojson', data: 'data/GIM_river.geojson' },
     type: 'line',
@@ -60,6 +63,7 @@ const layerConfigs = [
 
   {
     id: 'poi',
+    group: 'POI',
     visible: false,
     source: {
       type: 'geojson',
@@ -100,6 +104,7 @@ const layerConfigs = [
 
   {
     id: 'outline',
+    group: 'Utensils',
     visible: false,
     source: { type: 'geojson', data: 'data/GIM_outline_box.geojson' },
     type: 'line',
@@ -181,11 +186,56 @@ function applyPOIFilter() {
 }
 
 // -------------------------
-// LAYER UI
+// GROUPED LAYER MENU
 // -------------------------
-function createLayerToggle(layerId, label, layerVisible) {
+
+const menuGroups = {};
+
+function createGroup(groupName) {
 
   const menu = document.getElementById('menu');
+
+  const wrapper = document.createElement('div');
+  wrapper.style.marginTop = '10px';
+
+  const header = document.createElement('div');
+
+  header.style.display = 'flex';
+  header.style.alignItems = 'center';
+  header.style.gap = '6px';
+  header.style.cursor = 'pointer';
+
+  const arrow = document.createElement('span');
+  arrow.innerText = '▼';
+
+  const title = document.createElement('strong');
+  title.innerText = groupName;
+
+  header.appendChild(arrow);
+  header.appendChild(title);
+
+  const submenu = document.createElement('div');
+  submenu.style.marginLeft = '22px';
+
+  let open = true;
+
+  header.onclick = () => {
+    open = !open;
+    submenu.style.display = open ? 'block' : 'none';
+    arrow.innerText = open ? '▼' : '▶';
+  };
+
+  wrapper.appendChild(header);
+  wrapper.appendChild(submenu);
+
+  menu.appendChild(wrapper);
+
+  menuGroups[groupName] = submenu;
+
+}
+
+
+function createLayerToggle(layerId, label, layerVisible, groupName) {
 
   const container = document.createElement('div');
 
@@ -193,7 +243,16 @@ function createLayerToggle(layerId, label, layerVisible) {
   checkbox.type = 'checkbox';
   checkbox.checked = layerVisible;
 
-  checkbox.onchange = () => toggleLayer(layerId, checkbox.checked);
+  checkbox.onchange = () => {
+    toggleLayer(layerId, checkbox.checked);
+
+    // Also toggle labels
+    const labelLayer = `${layerId.replace('-layer', '')}-labels`;
+
+    if (map.getLayer(labelLayer)) {
+      toggleLayer(labelLayer, checkbox.checked);
+    }
+  };
 
   const text = document.createElement('label');
   text.innerText = ' ' + label;
@@ -201,7 +260,8 @@ function createLayerToggle(layerId, label, layerVisible) {
   container.appendChild(checkbox);
   container.appendChild(text);
 
-  menu.appendChild(container);
+  menuGroups[groupName].appendChild(container);
+
 }
 
 // -------------------------
@@ -369,7 +429,12 @@ map.on('load', async () => {
           visibility: layer.visible ? 'visible' : 'none'
         }
       });
-      // Layers with custom filters get their own UI
+      // Create group if it does not exist
+      if (!menuGroups[layer.group]) {
+        createGroup(layer.group);
+      }
+
+      // Create individual layer toggle
       if (layer.filters) {
 
         createPOIFilterUI(layer);
@@ -379,7 +444,8 @@ map.on('load', async () => {
         createLayerToggle(
           `${layer.id}-layer`,
           layer.id,
-          layer.visible
+          layer.visible,
+          layer.group
         );
 
       }
