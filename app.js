@@ -1,4 +1,3 @@
-
 // -------------------------
 // LAYER CONFIGURATION
 // -------------------------
@@ -35,15 +34,13 @@ const layerConfigs = [
     popupFields: ['Elevation'],
     labelField: null,
 
-    // LEGEND CONFIGURATION
     legend: {
       title: 'Elevation',
       type: 'discrete',
       unit: 'm',
       stops: [
-        { value: -5, label: '< 0', color: '#67C1BF' },
-        { value: 0, label: '0–5', color: '#ABD29B' },
-        { value: 5, label: '5–100', color: '#ABD29B' },
+        { value: -5, label: 'tidal, 0', color: '#67C1BF' },
+        { value: 0, label: '5–100', color: '#ABD29B' },
         { value: 100, label: '100–200', color: '#DAE49B' },
         { value: 200, label: '200–500', color: '#FFF9C7' },
         { value: 500, label: '500–1000', color: '#FEE697' },
@@ -54,7 +51,7 @@ const layerConfigs = [
       ]
     }
   },
-  
+
   {
     id: 'parks',
     group: 'Physical Geography',
@@ -131,12 +128,14 @@ const layerConfigs = [
     popupFields: ['name', 'Description', 'Type'],
     labelField: 'name',
     filters: {
+      property: 'Type',
       category: ['City', 'Village', 'Peak', 'Structure']
     },
 
     legend: {
       title: 'Points of interest',
       type: 'categories',
+      filterKey: 'poi',
       items: [
         {
           label: 'City',
@@ -225,6 +224,23 @@ async function loadJSON(path) {
   }
 
   return res.json();
+}
+
+
+// -------------------------
+// CATEGORY FILTER STATE
+// -------------------------
+
+// Each categorized layer gets its own Set of active categories.
+// The key is configured through legend.filterKey.
+const categoryStates = {};
+
+function getCategoryState(filterKey) {
+  if (!categoryStates[filterKey]) {
+    categoryStates[filterKey] = new Set();
+  }
+
+  return categoryStates[filterKey];
 }
 
 
@@ -399,7 +415,6 @@ function createLegendItem(item) {
   return row;
 }
 
-
 // Create a gradient legend.
 function createGradientLegend(config) {
   const wrapper = document.createElement('div');
@@ -445,6 +460,7 @@ function createGradientLegend(config) {
 
   return wrapper;
 }
+
 
 // Create a discrete legend with separate colour classes.
 function createDiscreteLegend(config) {
@@ -497,6 +513,7 @@ function createDiscreteLegend(config) {
   return wrapper;
 }
 
+
 // Calculate the position of each gradient stop.
 // This keeps the gradient proportions consistent with the map style.
 function getGradientPosition(value, stops) {
@@ -529,11 +546,14 @@ function updateLegend() {
 
     const legend = layer.legend;
 
-    // For categorized layers, only show active categories.
+    // For categorized layers, show only categories currently enabled
+    // for the filterKey configured on that layer's legend.
     if (legend.type === 'categories') {
+      const activeCategories = getCategoryState(legend.filterKey);
+
       const activeItems = legend.items.filter(item =>
         item.categories.some(category =>
-          poiState.activeCategories.has(category)
+          activeCategories.has(category)
         )
       );
 
@@ -629,33 +649,30 @@ function toggleLayerAndLabels(layerId, visible) {
 
 
 // -------------------------
-// POI STATE
+// APPLY CATEGORY FILTER
 // -------------------------
 
-const poiState = {
-  activeCategories: new Set()
-};
+// Applies the selected categories to a categorized map layer.
+// filters.property can be configured per layer; it defaults to "Type".
+function applyCategoryFilter(layerConfig) {
+  const filterKey = layerConfig.legend?.filterKey || layerConfig.id;
+  const activeCategories = getCategoryState(filterKey);
+  const categories = Array.from(activeCategories);
+  const mapLayerId = `${layerConfig.id}-layer`;
 
-
-// -------------------------
-// APPLY POI FILTER
-// -------------------------
-
-function applyPOIFilter() {
-  const cats = Array.from(poiState.activeCategories);
-
-  if (cats.length === 0) {
-    map.setFilter('poi-layer', null);
+  if (categories.length === 0) {
+    map.setFilter(mapLayerId, null);
     return;
   }
 
-  map.setFilter('poi-layer', [
+  const propertyName = layerConfig.filters?.property || 'Type';
+
+  map.setFilter(mapLayerId, [
     'in',
-    ['get', 'Type'],
-    ['literal', cats]
+    ['get', propertyName],
+    ['literal', categories]
   ]);
 }
-
 
 // -------------------------
 // GROUPED LAYER MENU
@@ -782,14 +799,20 @@ function createLayerToggle(layerId, label, layerVisible, groupName) {
 
 
 // -------------------------
-// POI FILTER MENU
+// CATEGORY FILTER MENU
 // -------------------------
 
-function createPOIFilterUI(layerConfig) {
+// Creates a checkbox submenu for any layer with filters.category.
+// Category state is stored using the layer's legend.filterKey.
+function createCategoryFilterUI(layerConfig) {
   const wrapper = document.createElement('div');
   wrapper.style.marginTop = '4px';
 
-  // POI HEADER
+  const filterKey = layerConfig.legend?.filterKey || layerConfig.id;
+  const activeCategories = getCategoryState(filterKey);
+  const mapLayerId = `${layerConfig.id}-layer`;
+
+  // CATEGORY HEADER
   const header = document.createElement('div');
 
   Object.assign(header.style, {
@@ -799,9 +822,10 @@ function createPOIFilterUI(layerConfig) {
   });
 
   const label = document.createElement('span');
-  label.innerText = 'POI';
+  label.innerText = layerConfig.menuLabel || layerConfig.id;
 
   const arrow = document.createElement('button');
+  arrow.type = 'button';
   arrow.innerText = '▶';
 
   Object.assign(arrow.style, {
@@ -813,7 +837,7 @@ function createPOIFilterUI(layerConfig) {
   header.appendChild(label);
   header.appendChild(arrow);
 
-  // POI SUBMENU
+  // CATEGORY SUBMENU
   const submenu = document.createElement('div');
 
   Object.assign(submenu.style, {
@@ -832,43 +856,48 @@ function createPOIFilterUI(layerConfig) {
   // CATEGORY CHECKBOXES
   const categoryCheckboxes = [];
 
-  for (const cat of layerConfig.filters.category) {
+  for (const category of layerConfig.filters.category) {
     const row = document.createElement('div');
 
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.dataset.type = cat;
-    cb.checked = true;
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.dataset.category = category;
 
-    poiState.activeCategories.add(cat);
+    // Initialize categories as active unless an initialCategories list
+    // has been explicitly provided in the layer configuration.
+    const initiallyActive = layerConfig.filters.initialCategories;
+    const isActive = initiallyActive
+      ? initiallyActive.includes(category)
+      : true;
 
-    cb.onchange = () => {
-      if (cb.checked) {
-        poiState.activeCategories.add(cat);
+    checkbox.checked = isActive;
+
+    if (isActive) {
+      activeCategories.add(category);
+    }
+
+    checkbox.onchange = () => {
+      if (checkbox.checked) {
+        activeCategories.add(category);
       } else {
-        poiState.activeCategories.delete(cat);
+        activeCategories.delete(category);
       }
 
-      applyPOIFilter();
+      applyCategoryFilter(layerConfig);
 
-      // Show POI layer if at least one category is selected.
-      const visible = poiState.activeCategories.size > 0;
-
-      toggleLayerAndLabels(
-        `${layerConfig.id}-layer`,
-        visible
-      );
+      // Keep the layer visible only while at least one category is active.
+      const visible = activeCategories.size > 0;
+      toggleLayerAndLabels(mapLayerId, visible);
     };
 
     const text = document.createElement('label');
-    text.innerText = ' ' + cat;
+    text.innerText = ' ' + category;
 
-    row.appendChild(cb);
+    row.appendChild(checkbox);
     row.appendChild(text);
-
     submenu.appendChild(row);
 
-    categoryCheckboxes.push(cb);
+    categoryCheckboxes.push(checkbox);
   }
 
   wrapper.appendChild(header);
@@ -876,27 +905,22 @@ function createPOIFilterUI(layerConfig) {
 
   menuGroups[layerConfig.group].appendChild(wrapper);
 
-  // Allow the group checkbox to control all POI categories together.
+  // Allow the group checkbox to control all categories in this layer.
   registerGroupControl(layerConfig.group, enabled => {
-    poiState.activeCategories.clear();
+    activeCategories.clear();
 
-    categoryCheckboxes.forEach(cb => {
-      cb.checked = enabled;
+    categoryCheckboxes.forEach(checkbox => {
+      checkbox.checked = enabled;
 
       if (enabled) {
-        poiState.activeCategories.add(cb.dataset.type);
+        activeCategories.add(checkbox.dataset.category);
       }
     });
 
-    applyPOIFilter();
-
-    toggleLayerAndLabels(
-      `${layerConfig.id}-layer`,
-      enabled
-    );
+    applyCategoryFilter(layerConfig);
+    toggleLayerAndLabels(mapLayerId, enabled);
   });
 }
-
 
 // -------------------------
 // MAP LOAD
@@ -931,8 +955,8 @@ map.on('load', async () => {
       }
 
       // Create individual layer controls.
-      if (layer.filters) {
-        createPOIFilterUI(layer);
+      if (layer.filters?.category) {
+        createCategoryFilterUI(layer);
       } else {
         createLayerToggle(
           `${layer.id}-layer`,
@@ -964,8 +988,12 @@ map.on('load', async () => {
       }
     }
 
-    // Apply initial POI filter.
-    applyPOIFilter();
+    // Apply initial filters for every categorized layer.
+    for (const layer of layerConfigs) {
+      if (layer.filters?.category) {
+        applyCategoryFilter(layer);
+      }
+    }
 
     // Draw the initial legend.
     updateLegend();
