@@ -187,6 +187,7 @@ const layerConfigs = [
   }
 ];
 
+let activeMetadataPopup = null;
 
 // -------------------------
 // MAP
@@ -243,6 +244,18 @@ function getCategoryState(filterKey) {
   return categoryStates[filterKey];
 }
 
+// -------------------------
+// SEARCH AND SELECTION STATE
+// -------------------------
+
+// Stores the GeoJSON data for searching.
+const loadedGeoJSON = {};
+
+// Keeps track of the currently selected feature.
+let selectedFeature = null;
+
+// Maximum number of search results displayed.
+const MAX_SEARCH_RESULTS = 10;
 
 // -------------------------
 // LEGEND
@@ -258,6 +271,7 @@ function createLegend() {
   const mapContainer = map.getContainer();
 
   legendPanel = document.createElement('div');
+  legendPanel.className = 'legend-panel';
 
   Object.assign(legendPanel.style, {
     position: 'absolute',
@@ -268,13 +282,7 @@ function createLegend() {
     maxWidth: 'calc(100% - 24px)',
     maxHeight: '50%',
     overflowY: 'auto',
-    background: 'rgba(255, 255, 255, 0.95)',
-    border: '1px solid #ccc',
-    borderRadius: '6px',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
-    fontFamily: 'sans-serif',
-    fontSize: '12px',
-    color: '#222'
+    fontSize: '12px'
   });
 
   // LEGEND HEADER
@@ -285,11 +293,12 @@ function createLegend() {
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: '9px 10px',
-    borderBottom: '1px solid #ddd',
+    borderBottom: '1px solid var(--panel-border)',
     fontWeight: 'bold',
     position: 'sticky',
     top: '0',
-    background: '#fff',
+    background: 'var(--panel-header)',
+    color: 'var(--panel-title)',
     cursor: 'default'
   });
 
@@ -923,27 +932,789 @@ function createCategoryFilterUI(layerConfig) {
 }
 
 // -------------------------
+// SEARCH TEXT NORMALIZATION
+// -------------------------
+
+function normalizeSearchText(value) {
+  return String(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+// -------------------------
+// MAP SEARCH
+// -------------------------
+
+let searchInput = null;
+let searchResultsContainer = null;
+
+
+// Create the search bar.
+function createSearchUI() {
+
+  const menu = document.getElementById('menu');
+
+  if (!menu) {
+    console.error('Could not find the menu element.');
+    return;
+  }
+
+  const searchContainer = document.createElement('div');
+
+  Object.assign(searchContainer.style, {
+    position: 'relative',
+    marginBottom: '10px',
+    paddingBottom: '10px',
+    borderBottom: '1px solid var(--panel-border)',
+    background: 'transparent'
+  });
+
+
+  // SEARCH INPUT
+  searchInput = document.createElement('input');
+
+  searchInput.type = 'search';
+  searchInput.placeholder = 'Search map attributes...';
+
+  Object.assign(searchInput.style, {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '9px 10px',
+    border: '1px solid #bbb',
+    borderRadius: '5px',
+    fontSize: '13px'
+  });
+
+
+  // SEARCH RESULTS
+  searchResultsContainer = document.createElement('div');
+
+  Object.assign(searchResultsContainer.style, {
+    display: 'none',
+    position: 'absolute',
+    top: '100%',
+    left: '0',
+    right: '0',
+    maxHeight: '260px',
+    overflowY: 'auto',
+    background: '#fff',
+    border: '1px solid #ccc',
+    borderRadius: '5px',
+    boxShadow: '0 3px 8px rgba(0,0,0,0.2)',
+    zIndex: '1000'
+  });
+
+  searchContainer.appendChild(searchInput);
+  searchContainer.appendChild(searchResultsContainer);
+
+  // Insert the search bar above the layer menu.
+  menu.insertBefore(searchContainer, menu.firstChild);
+
+
+  // Search whenever the user types.
+  searchInput.addEventListener('input', () => {
+    searchMap(searchInput.value);
+  });
+
+
+  // Hide results when clicking elsewhere.
+  document.addEventListener('click', event => {
+
+    if (!searchContainer.contains(event.target)) {
+      searchResultsContainer.style.display = 'none';
+    }
+
+  });
+
+
+  // Reopen results when the input receives focus.
+  searchInput.addEventListener('focus', () => {
+
+    if (searchInput.value.trim()) {
+      searchMap(searchInput.value);
+    }
+
+  });
+
+}
+
+
+// Search all attributes in all loaded GeoJSON layers.
+function searchMap(query) {
+
+  searchResultsContainer.innerHTML = '';
+
+  const searchTerm = normalizeSearchText(query.trim());
+
+  if (!searchTerm) {
+    searchResultsContainer.style.display = 'none';
+    return;
+  }
+
+  const results = [];
+
+
+  // Search every configured layer.
+  for (const layer of layerConfigs) {
+
+    const geojson = loadedGeoJSON[layer.id];
+
+    if (!geojson || !Array.isArray(geojson.features)) {
+      continue;
+    }
+
+
+    // Search every feature in the layer.
+    geojson.features.forEach((feature, featureIndex) => {
+
+      const properties = feature.properties || {};
+
+      let matchingAttributes = [];
+
+      // Search every attribute.
+      for (const [key, value] of Object.entries(properties)) {
+
+        if (value === null || value === undefined) {
+          continue;
+        }
+
+        const text = typeof value === 'object'
+          ? JSON.stringify(value)
+          : String(value);
+
+        if (normalizeSearchText(text).includes(searchTerm)) {
+          matchingAttributes.push(key);
+        }
+
+      }
+
+
+      // Add matching features to the results.
+      if (matchingAttributes.length > 0) {
+
+        results.push({
+          layer,
+          feature,
+          featureIndex,
+          matchingAttributes
+        });
+
+      }
+
+    });
+
+  }
+
+
+  // No results found.
+  if (results.length === 0) {
+
+    const noResults = document.createElement('div');
+
+    noResults.innerText = 'No matching features found.';
+
+    Object.assign(noResults.style, {
+      padding: '10px',
+      color: '#777',
+      fontSize: '12px'
+    });
+
+    searchResultsContainer.appendChild(noResults);
+    searchResultsContainer.style.display = 'block';
+
+    return;
+  }
+
+
+  // Show the number of matches.
+  const resultCount = document.createElement('div');
+
+  resultCount.innerText =
+    `${results.length} matching feature(s)`;
+
+  Object.assign(resultCount.style, {
+    padding: '8px 10px',
+    fontSize: '11px',
+    color: '#666',
+    borderBottom: '1px solid #eee'
+  });
+
+  searchResultsContainer.appendChild(resultCount);
+
+
+  // Display a maximum of 10 results.
+  const displayedResults = results.slice(0, MAX_SEARCH_RESULTS);
+
+
+  displayedResults.forEach(result => {
+
+    const { layer, feature, featureIndex, matchingAttributes } = result;
+
+    const properties = feature.properties || {};
+
+
+    // Choose a useful display name.
+    const preferredFields = [
+      'name',
+      'Name',
+      'title',
+      'Title',
+      'River',
+      'Name_en'
+    ];
+
+    let displayName = null;
+
+    for (const field of preferredFields) {
+
+      if (properties[field] !== undefined &&
+          properties[field] !== null &&
+          properties[field] !== '') {
+
+        displayName = properties[field];
+        break;
+
+      }
+
+    }
+
+
+    // If there is no name, use the first matching attribute.
+    if (!displayName) {
+
+      const firstMatchingField = matchingAttributes[0];
+
+      displayName = properties[firstMatchingField];
+
+    }
+
+
+    const resultButton = document.createElement('button');
+
+    resultButton.type = 'button';
+
+    Object.assign(resultButton.style, {
+      display: 'block',
+      width: '100%',
+      textAlign: 'left',
+      padding: '9px 10px',
+      border: 'none',
+      borderBottom: '1px solid #eee',
+      background: '#fff',
+      cursor: 'pointer'
+    });
+
+
+    const resultTitle = document.createElement('div');
+
+    resultTitle.innerText = String(displayName);
+
+    Object.assign(resultTitle.style, {
+      fontWeight: 'bold',
+      fontSize: '12px',
+      color: '#222'
+    });
+
+
+    const resultDescription = document.createElement('div');
+
+    resultDescription.innerText =
+      `${layer.id} · Matched: ${matchingAttributes.join(', ')}`;
+
+    Object.assign(resultDescription.style, {
+      fontSize: '10px',
+      color: '#777',
+      marginTop: '3px'
+    });
+
+
+    resultButton.appendChild(resultTitle);
+    resultButton.appendChild(resultDescription);
+
+
+    // Highlight the result on hover.
+    resultButton.addEventListener('mouseenter', () => {
+      resultButton.style.background = '#f2f2f2';
+    });
+
+    resultButton.addEventListener('mouseleave', () => {
+      resultButton.style.background = '#fff';
+    });
+
+
+    // Select the feature when clicked.
+    resultButton.addEventListener('click', () => {
+
+      selectSearchResult(result);
+
+      searchResultsContainer.style.display = 'none';
+
+    });
+
+
+    searchResultsContainer.appendChild(resultButton);
+
+  });
+
+
+  if (results.length > MAX_SEARCH_RESULTS) {
+
+    const moreResults = document.createElement('div');
+
+    moreResults.innerText =
+      `Showing first ${MAX_SEARCH_RESULTS} of ${results.length} results.`;
+
+    Object.assign(moreResults.style, {
+      padding: '8px 10px',
+      fontSize: '11px',
+      color: '#777'
+    });
+
+    searchResultsContainer.appendChild(moreResults);
+
+  }
+
+
+  searchResultsContainer.style.display = 'block';
+
+}
+
+
+// -------------------------
+// SELECT SEARCH RESULT
+// -------------------------
+
+function selectSearchResult(result) {
+
+  const {
+    layer,
+    feature,
+    featureIndex
+  } = result;
+
+  const mapLayerId = `${layer.id}-layer`;
+
+
+  // Make sure the layer is visible.
+  toggleLayerAndLabels(mapLayerId, true);
+
+
+  // If this is a categorized layer, activate the
+  // category corresponding to the selected feature.
+  if (layer.filters?.category) {
+
+    const filterKey = layer.legend?.filterKey || layer.id;
+
+    const activeCategories = getCategoryState(filterKey);
+
+    const propertyName = layer.filters.property || 'Type';
+
+    const category = feature.properties?.[propertyName];
+
+    if (category !== undefined && category !== null) {
+
+      activeCategories.add(String(category));
+
+      applyCategoryFilter(layer);
+
+    }
+
+  }
+
+
+  // Clear the previous selection.
+  if (selectedFeature) {
+
+    map.setFeatureState(selectedFeature, {
+      selected: false
+    });
+
+  }
+
+
+  // MapLibre generateId uses the feature's position
+  // in the GeoJSON FeatureCollection.
+  const newSelection = {
+    source: layer.id,
+    id: featureIndex
+  };
+
+
+  // Highlight the selected feature.
+  map.setFeatureState(newSelection, {
+    selected: true
+  });
+
+  selectedFeature = newSelection;
+
+
+  // Zoom to the selected feature.
+  zoomToFeature(feature);
+
+
+  // Open the metadata popup.
+  showSearchPopup(layer, feature);
+
+
+  // Clear the search text.
+  if (searchInput) {
+    searchInput.value = '';
+  }
+
+}
+
+
+// -------------------------
+// ZOOM TO FEATURE
+// -------------------------
+
+function zoomToFeature(feature) {
+
+  if (!feature.geometry) return;
+
+  const coordinates = [];
+
+
+  // Recursively collect all coordinate pairs.
+  function collectCoordinates(value) {
+
+    if (!Array.isArray(value)) return;
+
+    if (
+      value.length >= 2 &&
+      typeof value[0] === 'number' &&
+      typeof value[1] === 'number'
+    ) {
+
+      coordinates.push(value);
+      return;
+
+    }
+
+    value.forEach(collectCoordinates);
+
+  }
+
+
+  collectCoordinates(feature.geometry.coordinates);
+
+  if (coordinates.length === 0) return;
+
+
+  const bounds = new maplibregl.LngLatBounds();
+
+  coordinates.forEach(coord => {
+    bounds.extend([coord[0], coord[1]]);
+  });
+
+
+  // Points need a specific zoom level.
+  if (feature.geometry.type === 'Point') {
+
+    map.flyTo({
+      center: coordinates[0],
+      zoom: Math.max(map.getZoom(), 12),
+      speed: 1.2
+    });
+
+    return;
+
+  }
+
+
+  // Fit lines and polygons into the map view.
+  map.fitBounds(bounds, {
+    padding: 80,
+    maxZoom: 14,
+    duration: 1200
+  });
+
+}
+
+// -------------------------
+// METADATA CARD
+// -------------------------
+
+function buildMetadataCardHTML(layer, properties) {
+
+  const fields = layer.popupFields || [];
+
+  const preferredTitleFields = [
+    'name',
+    'Name',
+    'title',
+    'Title',
+    'River',
+    'Name_en'
+  ];
+
+  let title = null;
+  let titleField = null;
+
+  for (const field of preferredTitleFields) {
+    if (
+      properties[field] !== undefined &&
+      properties[field] !== null &&
+      properties[field] !== ''
+    ) {
+      title = properties[field];
+      titleField = field;
+      break;
+    }
+  }
+
+  if (!title) {
+    title = layer.menuLabel || layer.id;
+  }
+
+  let rowsHTML = '';
+
+  for (const key of fields) {
+
+    const value = properties[key];
+
+    if (
+      value === null ||
+      value === undefined ||
+      value === ''
+    ) {
+      continue;
+    }
+
+    if (key === titleField) {
+      continue;
+    }
+
+    rowsHTML += `
+      <div style="
+        display:flex;
+        justify-content:space-between;
+        gap:10px;
+        padding:4px 0;
+        border-bottom:1px solid #eeeeee;
+      ">
+        <span style="
+          color:#777;
+          flex:0 0 40%;
+          font-size:11px;
+        ">
+          ${escapeHTML(key)}
+        </span>
+
+        <span style="
+          color:#222;
+          flex:1;
+          text-align:right;
+          font-size:11px;
+          font-weight:500;
+          overflow-wrap:anywhere;
+        ">
+          ${escapeHTML(String(value))}
+        </span>
+      </div>
+    `;
+  }
+
+  if (!rowsHTML) {
+    rowsHTML = `
+      <div style="
+        padding:5px 0;
+        color:#888;
+        font-size:11px;
+        font-style:italic;
+      ">
+        No additional attributes available.
+      </div>
+    `;
+  }
+
+  return `
+    <div style="
+      font-family:sans-serif;
+      width:100%;
+      max-width:100%;
+      color:#222;
+    ">
+
+      <div style="
+        padding:7px 10px;
+        background:#eaf1f5;
+        border-bottom:1px solid #dce5eb;
+      ">
+
+        <div style="
+          font-size:9px;
+          font-weight:600;
+          letter-spacing:0.7px;
+          text-transform:uppercase;
+          color:#627989;
+          margin-bottom:2px;
+        ">
+          ${escapeHTML(layer.menuLabel || layer.id)}
+        </div>
+
+        <div style="
+          font-size:14px;
+          font-weight:700;
+          line-height:1.2;
+          color:#18384d;
+          overflow-wrap:anywhere;
+        ">
+          ${escapeHTML(String(title))}
+        </div>
+
+      </div>
+
+      <div style="
+        padding:3px 10px 5px 10px;
+      ">
+        ${rowsHTML}
+      </div>
+
+    </div>
+  `;
+}
+
+// -------------------------
+// SEARCH RESULT POPUP
+// -------------------------
+
+function showSearchPopup(layer, feature) {
+
+  const properties = feature.properties || {};
+
+  // Remove the previous popup.
+  if (activeMetadataPopup) {
+    activeMetadataPopup.remove();
+  }
+
+  // Create the new popup.
+  activeMetadataPopup = new maplibregl.Popup({
+    closeButton: true,
+    closeOnClick: false,
+    className: 'metadata-popup',
+    maxWidth: 'none'
+  })
+    .setLngLat(map.getCenter())
+    .setHTML(buildMetadataCardHTML(layer, properties))
+    .addTo(map);
+}
+
+// Escape attribute values before inserting them into popup HTML.
+function escapeHTML(value) {
+
+  return value.replace(/[&<>"']/g, character => {
+
+    const entities = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#039;'
+    };
+
+    return entities[character];
+
+  });
+
+}
+
+// -------------------------
 // MAP LOAD
 // -------------------------
 
 map.on('load', async () => {
   try {
+
     // Create the floating legend.
     createLegend();
+
+    // Create the map search bar.
+    createSearchUI();
 
     for (const layer of layerConfigs) {
       const data = await loadJSON(layer.source.data);
 
+      // Store the data so the search function can access it.
+      loadedGeoJSON[layer.id] = data;
+
       map.addSource(layer.id, {
         type: 'geojson',
-        data
+        data,
+        generateId: true
       });
+
+      const paint = { ...layer.style };
+
+      if (layer.type === 'fill') {
+        paint['fill-color'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          '#ffeb3b',
+          layer.style['fill-color']
+        ];
+
+        paint['fill-opacity'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          0.5,
+          layer.style['fill-opacity'] ?? 1
+        ];
+
+        // Only draw an outline around the selected polygon.
+        paint['fill-outline-color'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          '#ff6d00',
+          'rgba(0,0,0,0)'
+        ];
+      }
+
+      if (layer.type === 'line') {
+        paint['line-color'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          '#ffeb3b',
+          layer.style['line-color']
+        ];
+
+        paint['line-width'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          5,
+          layer.style['line-width'] ?? 2
+        ];
+      }
+
+      if (layer.type === 'circle') {
+        paint['circle-color'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          '#ffeb3b',
+          layer.style['circle-color']
+        ];
+
+        paint['circle-radius'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          8,
+          layer.style['circle-radius']
+        ];
+
+        paint['circle-stroke-width'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          2,
+          layer.style['circle-stroke-width'] ?? 0.5
+        ];
+      }
 
       map.addLayer({
         id: `${layer.id}-layer`,
         type: layer.type,
         source: layer.id,
-        paint: layer.style,
+        paint: paint,
         layout: {
           visibility: layer.visible ? 'visible' : 'none'
         }
@@ -1003,39 +1774,83 @@ map.on('load', async () => {
     // -------------------------
     // POPUPS
     // -------------------------
-
     map.on('click', e => {
+
+      // Find the topmost clicked feature belonging to one of our layers.
       const features = map.queryRenderedFeatures(e.point);
 
-      if (!features.length) return;
-
-      const props = features[0].properties || {};
-
-      let html = `<div style="font-family:sans-serif;font-size:12px;max-width:250px;">`;
-
-      const layerConfig = layerConfigs.find(
-        l => `${l.id}-layer` === features[0].layer.id
+      const feature = features.find(f =>
+        layerConfigs.some(layer =>
+          `${layer.id}-layer` === f.layer.id
+        )
       );
 
-      const fields = layerConfig?.popupFields || [];
+      // If the user clicks empty space, clear the selection.
+      // If the user clicks empty space, clear the selection and popup.
+      if (!feature) {
 
-      if (fields.length === 0) {
-        html += `<i>No attributes available</i>`;
-      } else {
-        for (const k of fields) {
-          const v = props[k];
+        if (selectedFeature) {
+          map.setFeatureState(selectedFeature, {
+            selected: false
+          });
 
-          if (v === null || v === undefined || v === '') {
-            continue;
-          }
-
-          html += `<div><b>${k}:</b> ${String(v)}</div>`;
+          selectedFeature = null;
         }
+
+        if (activeMetadataPopup) {
+          activeMetadataPopup.remove();
+          activeMetadataPopup = null;
+        }
+
+        return;
       }
 
-      html += `</div>`;
+      // Clear the previous selection.
+      if (selectedFeature) {
+        map.setFeatureState(selectedFeature, {
+          selected: false
+        });
+      }
 
-      new maplibregl.Popup()
+      // Identify the newly selected feature.
+      const newSelection = {
+        source: feature.source,
+        id: feature.id
+      };
+
+      // Highlight the newly selected feature.
+      map.setFeatureState(newSelection, {
+        selected: true
+      });
+
+      selectedFeature = newSelection;
+
+      // Retrieve the layer configuration.
+      const layerConfig = layerConfigs.find(
+        layer => `${layer.id}-layer` === feature.layer.id
+      );
+
+      const props = feature.properties || {};
+      const fields = layerConfig?.popupFields || [];
+
+      // Build the metadata card.
+      const html = buildMetadataCardHTML(
+        layerConfig || { id: feature.layer.id },
+        props
+      );
+
+// Remove the previous popup.
+if (activeMetadataPopup) {
+  activeMetadataPopup.remove();
+}
+
+      // Display the new popup.
+      activeMetadataPopup = new maplibregl.Popup({
+        closeButton: true,
+        closeOnClick: false,
+        className: 'metadata-popup',
+        maxWidth: 'none'
+      })
         .setLngLat(e.lngLat)
         .setHTML(html)
         .addTo(map);
