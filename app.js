@@ -926,6 +926,8 @@ function createCategoryFilterUI(layerConfig) {
 // MAP LOAD
 // -------------------------
 
+let selectedFeature = null;
+
 map.on('load', async () => {
   try {
     // Create the floating legend.
@@ -936,14 +938,80 @@ map.on('load', async () => {
 
       map.addSource(layer.id, {
         type: 'geojson',
-        data
+        data,
+        generateId: true
       });
+
+      const paint = { ...layer.style };
+
+      if (layer.type === 'fill') {
+        paint['fill-color'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          '#ffeb3b',
+          layer.style['fill-color']
+        ];
+
+        paint['fill-opacity'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          0.5,
+          layer.style['fill-opacity'] ?? 1
+        ];
+
+        // Only draw an outline around the selected polygon.
+        paint['fill-outline-color'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          '#ff6d00',
+          'rgba(0,0,0,0)'
+        ];
+      }
+
+      if (layer.type === 'line') {
+        paint['line-color'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          '#ffeb3b',
+          layer.style['line-color']
+        ];
+
+        paint['line-width'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          5,
+          layer.style['line-width'] ?? 2
+        ];
+      }
+
+      if (layer.type === 'circle') {
+        paint['circle-color'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          '#ffeb3b',
+          layer.style['circle-color']
+        ];
+
+        paint['circle-radius'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          8,
+          layer.style['circle-radius']
+        ];
+
+        paint['circle-stroke-width'] = [
+          'case',
+          ['boolean', ['feature-state', 'selected'], false],
+          2,
+          layer.style['circle-stroke-width'] ?? 0.5
+        ];
+      }
 
       map.addLayer({
         id: `${layer.id}-layer`,
         type: layer.type,
         source: layer.id,
-        paint: layer.style,
+        paint: paint,
         layout: {
           visibility: layer.visible ? 'visible' : 'none'
         }
@@ -1003,33 +1071,79 @@ map.on('load', async () => {
     // -------------------------
     // POPUPS
     // -------------------------
-
     map.on('click', e => {
+
+      // Find the topmost clicked feature belonging to one of our layers.
       const features = map.queryRenderedFeatures(e.point);
 
-      if (!features.length) return;
-
-      const props = features[0].properties || {};
-
-      let html = `<div style="font-family:sans-serif;font-size:12px;max-width:250px;">`;
-
-      const layerConfig = layerConfigs.find(
-        l => `${l.id}-layer` === features[0].layer.id
+      const feature = features.find(f =>
+        layerConfigs.some(layer =>
+          `${layer.id}-layer` === f.layer.id
+        )
       );
 
+      // If the user clicks empty space, clear the selection.
+      if (!feature) {
+
+        if (selectedFeature) {
+          map.setFeatureState(selectedFeature, {
+            selected: false
+          });
+
+          selectedFeature = null;
+        }
+
+        return;
+      }
+
+      // Clear the previous selection.
+      if (selectedFeature) {
+        map.setFeatureState(selectedFeature, {
+          selected: false
+        });
+      }
+
+      // Identify the newly selected feature.
+      const newSelection = {
+        source: feature.source,
+        id: feature.id
+      };
+
+      // Highlight the newly selected feature.
+      map.setFeatureState(newSelection, {
+        selected: true
+      });
+
+      selectedFeature = newSelection;
+
+      // Retrieve the layer configuration.
+      const layerConfig = layerConfigs.find(
+        layer => `${layer.id}-layer` === feature.layer.id
+      );
+
+      const props = feature.properties || {};
       const fields = layerConfig?.popupFields || [];
+
+      // Build the metadata popup.
+      let html = `
+        <div style="font-family:sans-serif;font-size:12px;max-width:250px;">
+      `;
 
       if (fields.length === 0) {
         html += `<i>No attributes available</i>`;
       } else {
-        for (const k of fields) {
-          const v = props[k];
+        for (const key of fields) {
+          const value = props[key];
 
-          if (v === null || v === undefined || v === '') {
+          if (value === null || value === undefined || value === '') {
             continue;
           }
 
-          html += `<div><b>${k}:</b> ${String(v)}</div>`;
+          html += `
+            <div>
+              <b>${key}:</b> ${String(value)}
+            </div>
+          `;
         }
       }
 
