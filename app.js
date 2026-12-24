@@ -1,3 +1,4 @@
+
 // to run: python -m http.server
 // to open: http://localhost:8000
 
@@ -5,7 +6,7 @@
 // LAYER CONFIGURATION
 // -------------------------
 const layerConfigs = [
-    {
+  {
     id: 'elevation',
     group: 'Physical Geography',
     visible: true,
@@ -25,7 +26,7 @@ const layerConfigs = [
         1000, '#FED27B',
         1500, '#FABE5E',
         2000, '#F8A942',
-        3000, '#F29200',        
+        3000, '#F29200'
       ],
       'fill-opacity': 1.0
     },
@@ -63,7 +64,7 @@ const layerConfigs = [
 
   {
     id: 'poi',
-    group: 'POI',
+    group: 'Locations',
     visible: false,
     source: {
       type: 'geojson',
@@ -80,7 +81,6 @@ const layerConfigs = [
         'Structure', 3,
         3
       ],
-
       'circle-color': [
         'match',
         ['get', 'Type'],
@@ -90,13 +90,11 @@ const layerConfigs = [
         'Structure', '#673ab7',
         '#888888'
       ],
-
       'circle-stroke-width': 0.5,
       'circle-stroke-color': '#000000'
     },
     popupFields: ['name', 'Description', 'Type'],
     labelField: 'name',
-
     filters: {
       category: ['City', 'Village', 'Peak', 'Structure']
     }
@@ -114,7 +112,7 @@ const layerConfigs = [
     },
     popupFields: [],
     labelField: null
-  },
+  }
 ];
 
 // -------------------------
@@ -144,7 +142,11 @@ const map = new maplibregl.Map({
 // -------------------------
 async function loadJSON(path) {
   const res = await fetch(path);
-  if (!res.ok) throw new Error(`❌ Failed to load ${path}`);
+
+  if (!res.ok) {
+    throw new Error(`Failed to load ${path}`);
+  }
+
   return res.json();
 }
 
@@ -159,6 +161,16 @@ function toggleLayer(layerId, visible) {
   );
 }
 
+function toggleLayerAndLabels(layerId, visible) {
+  toggleLayer(layerId, visible);
+
+  const labelLayer = `${layerId.replace('-layer', '')}-labels`;
+
+  if (map.getLayer(labelLayer)) {
+    toggleLayer(labelLayer, visible);
+  }
+}
+
 // -------------------------
 // POI STATE
 // -------------------------
@@ -170,7 +182,6 @@ const poiState = {
 // APPLY POI FILTER
 // -------------------------
 function applyPOIFilter() {
-
   const cats = Array.from(poiState.activeCategories);
 
   if (cats.length === 0) {
@@ -188,18 +199,17 @@ function applyPOIFilter() {
 // -------------------------
 // GROUPED LAYER MENU
 // -------------------------
-
 const menuGroups = {};
+const groupControls = {};
 
 function createGroup(groupName) {
-
   const menu = document.getElementById('menu');
 
   const wrapper = document.createElement('div');
   wrapper.style.marginTop = '10px';
 
+  // GROUP HEADER
   const header = document.createElement('div');
-
   header.style.display = 'flex';
   header.style.alignItems = 'center';
   header.style.gap = '6px';
@@ -214,6 +224,7 @@ function createGroup(groupName) {
   header.appendChild(arrow);
   header.appendChild(title);
 
+  // GROUP SUBMENU
   const submenu = document.createElement('div');
   submenu.style.marginLeft = '22px';
 
@@ -225,34 +236,57 @@ function createGroup(groupName) {
     arrow.innerText = open ? '▼' : '▶';
   };
 
+  // TOGGLE ALL/NONE
+  const masterRow = document.createElement('div');
+
+  const masterCheckbox = document.createElement('input');
+  masterCheckbox.type = 'checkbox';
+
+  const masterLabel = document.createElement('label');
+  masterLabel.innerText = ' Toggle all/none';
+
+  masterRow.appendChild(masterCheckbox);
+  masterRow.appendChild(masterLabel);
+
+  // Store controls belonging to this group
+  groupControls[groupName] = [];
+
+  // Only the group checkbox controls the child controls.
+  // Individual child changes do not affect this checkbox.
+  masterCheckbox.onchange = () => {
+    const enabled = masterCheckbox.checked;
+
+    groupControls[groupName].forEach(control => {
+      control(enabled);
+    });
+  };
+
+  submenu.appendChild(masterRow);
+
   wrapper.appendChild(header);
   wrapper.appendChild(submenu);
 
   menu.appendChild(wrapper);
 
   menuGroups[groupName] = submenu;
-
 }
 
+// -------------------------
+// REGISTER GROUP CONTROL
+// -------------------------
+function registerGroupControl(groupName, callback) {
+  groupControls[groupName].push(callback);
+}
 
+// -------------------------
+// STANDARD LAYER TOGGLE
+// -------------------------
 function createLayerToggle(layerId, label, layerVisible, groupName) {
-
   const container = document.createElement('div');
 
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox';
   checkbox.checked = layerVisible;
-
-  checkbox.onchange = () => {
-    toggleLayer(layerId, checkbox.checked);
-
-    // Also toggle labels
-    const labelLayer = `${layerId.replace('-layer', '')}-labels`;
-
-    if (map.getLayer(labelLayer)) {
-      toggleLayer(labelLayer, checkbox.checked);
-    }
-  };
 
   const text = document.createElement('label');
   text.innerText = ' ' + label;
@@ -262,28 +296,30 @@ function createLayerToggle(layerId, label, layerVisible, groupName) {
 
   menuGroups[groupName].appendChild(container);
 
+  checkbox.onchange = () => {
+    toggleLayerAndLabels(layerId, checkbox.checked);
+  };
+
+  // Allow the group checkbox to control this layer.
+  registerGroupControl(groupName, enabled => {
+    checkbox.checked = enabled;
+    toggleLayerAndLabels(layerId, enabled);
+  });
 }
 
 // -------------------------
-// POI COLLAPSIBLE FILTER MENU
+// POI FILTER MENU
 // -------------------------
 function createPOIFilterUI(layerConfig) {
-
-  const menu = document.getElementById('menu');
-
   const wrapper = document.createElement('div');
-  wrapper.style.marginTop = '10px';
+  wrapper.style.marginTop = '4px';
 
-  // HEADER
+  // POI HEADER
   const header = document.createElement('div');
   header.style.display = 'flex';
   header.style.alignItems = 'center';
   header.style.gap = '6px';
 
-  const master = document.createElement('input');
-  master.type = 'checkbox';
-  master.checked = layerConfig.visible;
-  
   const label = document.createElement('span');
   label.innerText = 'POI';
 
@@ -293,13 +329,10 @@ function createPOIFilterUI(layerConfig) {
   arrow.style.background = 'none';
   arrow.style.cursor = 'pointer';
 
-  header.appendChild(master);
   header.appendChild(label);
   header.appendChild(arrow);
 
-  wrapper.appendChild(header);
-
-  // SUBMENU
+  // POI SUBMENU
   const submenu = document.createElement('div');
   submenu.style.display = 'none';
   submenu.style.marginLeft = '22px';
@@ -312,37 +345,10 @@ function createPOIFilterUI(layerConfig) {
     arrow.innerText = open ? '▼' : '▶';
   };
 
-  // MASTER CONTROL
-  master.onchange = () => {
-
-    const enabled = master.checked;
-
-    // toggle entire POI layer
-    toggleLayer(
-      `${layerConfig.id}-layer`,
-      enabled
-    );
-
-    poiState.activeCategories.clear();
-
-    submenu.querySelectorAll('input[data-type]').forEach(cb => {
-
-      cb.checked = enabled;
-
-      if (enabled) {
-        poiState.activeCategories.add(
-          cb.dataset.type
-        );
-      }
-
-    });
-
-    applyPOIFilter();
-  };
-
   // CATEGORY CHECKBOXES
-  for (const cat of layerConfig.filters.category) {
+  const categoryCheckboxes = [];
 
+  for (const cat of layerConfig.filters.category) {
     const row = document.createElement('div');
 
     const cb = document.createElement('input');
@@ -353,42 +359,21 @@ function createPOIFilterUI(layerConfig) {
     poiState.activeCategories.add(cat);
 
     cb.onchange = () => {
-
       if (cb.checked) {
-
-        // automatically re-enable layer
-        toggleLayer(`${layerConfig.id}-layer`, true);
-
         poiState.activeCategories.add(cat);
-
       } else {
-
         poiState.activeCategories.delete(cat);
-
       }
 
       applyPOIFilter();
 
-      const total =
-        submenu.querySelectorAll('input[data-type]').length;
+      // Show POI layer if at least one category is selected.
+      const visible = poiState.activeCategories.size > 0;
 
-      const checked =
-        submenu.querySelectorAll('input[data-type]:checked').length;
-
-      // layer visible if at least one category active
-      master.checked = checked > 0;
-
-      if (checked > 0) {
-
-        toggleLayer(`${layerConfig.id}-layer`, true);
-        master.checked = true;
-
-      } else {
-
-        toggleLayer(`${layerConfig.id}-layer`, false);
-        master.checked = false;
-
-      }
+      toggleLayerAndLabels(
+        `${layerConfig.id}-layer`,
+        visible
+      );
     };
 
     const text = document.createElement('label');
@@ -398,21 +383,42 @@ function createPOIFilterUI(layerConfig) {
     row.appendChild(text);
 
     submenu.appendChild(row);
+
+    categoryCheckboxes.push(cb);
   }
 
+  wrapper.appendChild(header);
   wrapper.appendChild(submenu);
-  menu.appendChild(wrapper);
+
+  menuGroups[layerConfig.group].appendChild(wrapper);
+
+  // Allow the group checkbox to control all POI categories together.
+  registerGroupControl(layerConfig.group, enabled => {
+    poiState.activeCategories.clear();
+
+    categoryCheckboxes.forEach(cb => {
+      cb.checked = enabled;
+
+      if (enabled) {
+        poiState.activeCategories.add(cb.dataset.type);
+      }
+    });
+
+    applyPOIFilter();
+
+    toggleLayerAndLabels(
+      `${layerConfig.id}-layer`,
+      enabled
+    );
+  });
 }
 
 // -------------------------
 // MAP LOAD
 // -------------------------
 map.on('load', async () => {
-  
   try {
-
     for (const layer of layerConfigs) {
-
       const data = await loadJSON(layer.source.data);
 
       map.addSource(layer.id, {
@@ -429,29 +435,26 @@ map.on('load', async () => {
           visibility: layer.visible ? 'visible' : 'none'
         }
       });
-      // Create group if it does not exist
+
+      // Create group if it does not exist.
       if (!menuGroups[layer.group]) {
         createGroup(layer.group);
       }
 
-      // Create individual layer toggle
+      // Create individual layer controls.
       if (layer.filters) {
-
         createPOIFilterUI(layer);
-
       } else {
-
         createLayerToggle(
           `${layer.id}-layer`,
           layer.id,
           layer.visible,
           layer.group
         );
-
       }
 
+      // Add labels if configured.
       if (layer.labelField) {
-
         map.addLayer({
           id: `${layer.id}-labels`,
           type: 'symbol',
@@ -471,14 +474,14 @@ map.on('load', async () => {
       }
     }
 
-    console.log("✅ All layers loaded");
+    console.log('All layers loaded');
 
     // -------------------------
     // POPUPS
     // -------------------------
-    map.on('click', (e) => {
-
+    map.on('click', e => {
       const features = map.queryRenderedFeatures(e.point);
+
       if (!features.length) return;
 
       const props = features[0].properties || {};
@@ -494,12 +497,12 @@ map.on('load', async () => {
       if (fields.length === 0) {
         html += `<i>No attributes available</i>`;
       } else {
-
         for (const k of fields) {
-
           const v = props[k];
 
-          if (v === null || v === undefined || v === '') continue;
+          if (v === null || v === undefined || v === '') {
+            continue;
+          }
 
           html += `<div><b>${k}:</b> ${String(v)}</div>`;
         }
@@ -514,9 +517,8 @@ map.on('load', async () => {
     });
 
   } catch (err) {
-    console.error("❌ MAP ERROR:", err);
+    console.error('MAP ERROR:', err);
   }
-
 });
 
 // to run: python -m http.server
