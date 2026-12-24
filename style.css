@@ -1,4 +1,18 @@
-html, body {
+
+:root {
+  --panel-background: rgba(255, 255, 255, 0.96);
+  --panel-header: #eaf1f5;
+  --panel-border: #dce5eb;
+  --panel-title: #18384d;
+  --panel-muted: #627989;
+  --panel-text: #222;
+  --panel-radius: 8px;
+  --panel-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+  --panel-font: Arial, sans-serif;
+}
+
+html,
+body {
   margin: 0;
   height: 100%;
 }
@@ -8,12 +22,71 @@ html, body {
   height: 100%;
 }
 
+/* Search and layer menu: top-left */
 #menu {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  background: white;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  width: 230px;
+  max-width: calc(100% - 24px);
+  max-height: 65%;
+  overflow-y: auto;
+  box-sizing: border-box;
+
+  background: var(--panel-background);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
   padding: 10px;
-  z-index: 1;
-  font-family: sans-serif;
+  font-family: var(--panel-font);
+  font-size: 12px;
+  color: var(--panel-text);
+}
+
+/* Search results appear above the layer controls */
+#menu input[type="search"] {
+  background: #fff;
+}
+
+/* Layer group spacing */
+#menu > div {
+  box-sizing: border-box;
+}
+
+/* Legend: bottom-right */
+.legend-panel {
+  background: var(--panel-background);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
+  font-family: var(--panel-font);
+  color: var(--panel-text);
+}
+
+/* Metadata popup: bottom-left */
+.maplibregl-popup.metadata-popup {
+  position: fixed !important;
+  left: 12px !important;
+  bottom: 20px !important;
+  top: auto !important;
+  transform: none !important;
+  width: 230px !important;
+  max-width: calc(100% - 24px) !important;
+  z-index: 10;
+  box-sizing: border-box;
+}
+
+.maplibregl-popup.metadata-popup .maplibregl-popup-content {
+  width: 98%;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  overflow: hidden;
+  box-shadow: var(--panel-shadow);
+}
+
+.maplibregl-popup.metadata-popup .maplibregl-popup-tip {
+  display: none;
 }

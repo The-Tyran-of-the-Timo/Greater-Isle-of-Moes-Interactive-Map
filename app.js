@@ -187,6 +187,7 @@ const layerConfigs = [
   }
 ];
 
+let activeMetadataPopup = null;
 
 // -------------------------
 // MAP
@@ -270,6 +271,7 @@ function createLegend() {
   const mapContainer = map.getContainer();
 
   legendPanel = document.createElement('div');
+  legendPanel.className = 'legend-panel';
 
   Object.assign(legendPanel.style, {
     position: 'absolute',
@@ -280,13 +282,7 @@ function createLegend() {
     maxWidth: 'calc(100% - 24px)',
     maxHeight: '50%',
     overflowY: 'auto',
-    background: 'rgba(255, 255, 255, 0.95)',
-    border: '1px solid #ccc',
-    borderRadius: '6px',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
-    fontFamily: 'sans-serif',
-    fontSize: '12px',
-    color: '#222'
+    fontSize: '12px'
   });
 
   // LEGEND HEADER
@@ -297,11 +293,12 @@ function createLegend() {
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: '9px 10px',
-    borderBottom: '1px solid #ddd',
+    borderBottom: '1px solid var(--panel-border)',
     fontWeight: 'bold',
     position: 'sticky',
     top: '0',
-    background: '#fff',
+    background: 'var(--panel-header)',
+    color: 'var(--panel-title)',
     cursor: 'default'
   });
 
@@ -967,9 +964,10 @@ function createSearchUI() {
 
   Object.assign(searchContainer.style, {
     position: 'relative',
-    marginBottom: '12px',
+    marginBottom: '10px',
     paddingBottom: '10px',
-    borderBottom: '1px solid #ddd'
+    borderBottom: '1px solid var(--panel-border)',
+    background: 'transparent'
   });
 
 
@@ -1434,6 +1432,149 @@ function zoomToFeature(feature) {
 
 }
 
+// -------------------------
+// METADATA CARD
+// -------------------------
+
+function buildMetadataCardHTML(layer, properties) {
+
+  const fields = layer.popupFields || [];
+
+  const preferredTitleFields = [
+    'name',
+    'Name',
+    'title',
+    'Title',
+    'River',
+    'Name_en'
+  ];
+
+  let title = null;
+  let titleField = null;
+
+  for (const field of preferredTitleFields) {
+    if (
+      properties[field] !== undefined &&
+      properties[field] !== null &&
+      properties[field] !== ''
+    ) {
+      title = properties[field];
+      titleField = field;
+      break;
+    }
+  }
+
+  if (!title) {
+    title = layer.menuLabel || layer.id;
+  }
+
+  let rowsHTML = '';
+
+  for (const key of fields) {
+
+    const value = properties[key];
+
+    if (
+      value === null ||
+      value === undefined ||
+      value === ''
+    ) {
+      continue;
+    }
+
+    if (key === titleField) {
+      continue;
+    }
+
+    rowsHTML += `
+      <div style="
+        display:flex;
+        justify-content:space-between;
+        gap:10px;
+        padding:4px 0;
+        border-bottom:1px solid #eeeeee;
+      ">
+        <span style="
+          color:#777;
+          flex:0 0 40%;
+          font-size:11px;
+        ">
+          ${escapeHTML(key)}
+        </span>
+
+        <span style="
+          color:#222;
+          flex:1;
+          text-align:right;
+          font-size:11px;
+          font-weight:500;
+          overflow-wrap:anywhere;
+        ">
+          ${escapeHTML(String(value))}
+        </span>
+      </div>
+    `;
+  }
+
+  if (!rowsHTML) {
+    rowsHTML = `
+      <div style="
+        padding:5px 0;
+        color:#888;
+        font-size:11px;
+        font-style:italic;
+      ">
+        No additional attributes available.
+      </div>
+    `;
+  }
+
+  return `
+    <div style="
+      font-family:sans-serif;
+      width:100%;
+      max-width:100%;
+      color:#222;
+    ">
+
+      <div style="
+        padding:7px 10px;
+        background:#eaf1f5;
+        border-bottom:1px solid #dce5eb;
+      ">
+
+        <div style="
+          font-size:9px;
+          font-weight:600;
+          letter-spacing:0.7px;
+          text-transform:uppercase;
+          color:#627989;
+          margin-bottom:2px;
+        ">
+          ${escapeHTML(layer.menuLabel || layer.id)}
+        </div>
+
+        <div style="
+          font-size:14px;
+          font-weight:700;
+          line-height:1.2;
+          color:#18384d;
+          overflow-wrap:anywhere;
+        ">
+          ${escapeHTML(String(title))}
+        </div>
+
+      </div>
+
+      <div style="
+        padding:3px 10px 5px 10px;
+      ">
+        ${rowsHTML}
+      </div>
+
+    </div>
+  `;
+}
 
 // -------------------------
 // SEARCH RESULT POPUP
@@ -1443,91 +1584,22 @@ function showSearchPopup(layer, feature) {
 
   const properties = feature.properties || {};
 
-  const fields = layer.popupFields || [];
-
-  let html = `
-    <div style="
-      font-family:sans-serif;
-      font-size:12px;
-      max-width:250px;
-    ">
-  `;
-
-
-  if (fields.length === 0) {
-
-    html += `<i>No attributes available</i>`;
-
-  } else {
-
-    for (const key of fields) {
-
-      const value = properties[key];
-
-      if (
-        value === null ||
-        value === undefined ||
-        value === ''
-      ) {
-        continue;
-      }
-
-      html += `
-        <div>
-          <b>${key}:</b> ${escapeHTML(String(value))}
-        </div>
-      `;
-
-    }
-
+  // Remove the previous popup.
+  if (activeMetadataPopup) {
+    activeMetadataPopup.remove();
   }
 
-
-  html += '</div>';
-
-
-  const coordinates = [];
-
-  function collectCoordinates(value) {
-
-    if (!Array.isArray(value)) return;
-
-    if (
-      value.length >= 2 &&
-      typeof value[0] === 'number' &&
-      typeof value[1] === 'number'
-    ) {
-
-      coordinates.push(value);
-      return;
-
-    }
-
-    value.forEach(collectCoordinates);
-
-  }
-
-
-  collectCoordinates(feature.geometry.coordinates);
-
-  if (coordinates.length === 0) return;
-
-
-  // Use the centre of the feature's bounding box.
-  const bounds = new maplibregl.LngLatBounds();
-
-  coordinates.forEach(coord => {
-    bounds.extend([coord[0], coord[1]]);
-  });
-
-
-  new maplibregl.Popup()
-    .setLngLat(bounds.getCenter())
-    .setHTML(html)
+  // Create the new popup.
+  activeMetadataPopup = new maplibregl.Popup({
+    closeButton: true,
+    closeOnClick: false,
+    className: 'metadata-popup',
+    maxWidth: 'none'
+  })
+    .setLngLat(map.getCenter())
+    .setHTML(buildMetadataCardHTML(layer, properties))
     .addTo(map);
-
 }
-
 
 // Escape attribute values before inserting them into popup HTML.
 function escapeHTML(value) {
@@ -1714,6 +1786,7 @@ map.on('load', async () => {
       );
 
       // If the user clicks empty space, clear the selection.
+      // If the user clicks empty space, clear the selection and popup.
       if (!feature) {
 
         if (selectedFeature) {
@@ -1722,6 +1795,11 @@ map.on('load', async () => {
           });
 
           selectedFeature = null;
+        }
+
+        if (activeMetadataPopup) {
+          activeMetadataPopup.remove();
+          activeMetadataPopup = null;
         }
 
         return;
@@ -1755,32 +1833,24 @@ map.on('load', async () => {
       const props = feature.properties || {};
       const fields = layerConfig?.popupFields || [];
 
-      // Build the metadata popup.
-      let html = `
-        <div style="font-family:sans-serif;font-size:12px;max-width:250px;">
-      `;
+      // Build the metadata card.
+      const html = buildMetadataCardHTML(
+        layerConfig || { id: feature.layer.id },
+        props
+      );
 
-      if (fields.length === 0) {
-        html += `<i>No attributes available</i>`;
-      } else {
-        for (const key of fields) {
-          const value = props[key];
+// Remove the previous popup.
+if (activeMetadataPopup) {
+  activeMetadataPopup.remove();
+}
 
-          if (value === null || value === undefined || value === '') {
-            continue;
-          }
-
-          html += `
-            <div>
-              <b>${key}:</b> ${String(value)}
-            </div>
-          `;
-        }
-      }
-
-      html += `</div>`;
-
-      new maplibregl.Popup()
+      // Display the new popup.
+      activeMetadataPopup = new maplibregl.Popup({
+        closeButton: true,
+        closeOnClick: false,
+        className: 'metadata-popup',
+        maxWidth: 'none'
+      })
         .setLngLat(e.lngLat)
         .setHTML(html)
         .addTo(map);
