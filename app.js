@@ -243,6 +243,18 @@ function getCategoryState(filterKey) {
   return categoryStates[filterKey];
 }
 
+// -------------------------
+// SEARCH AND SELECTION STATE
+// -------------------------
+
+// Stores the GeoJSON data for searching.
+const loadedGeoJSON = {};
+
+// Keeps track of the currently selected feature.
+let selectedFeature = null;
+
+// Maximum number of search results displayed.
+const MAX_SEARCH_RESULTS = 10;
 
 // -------------------------
 // LEGEND
@@ -923,18 +935,637 @@ function createCategoryFilterUI(layerConfig) {
 }
 
 // -------------------------
+// SEARCH TEXT NORMALIZATION
+// -------------------------
+
+function normalizeSearchText(value) {
+  return String(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+// -------------------------
+// MAP SEARCH
+// -------------------------
+
+let searchInput = null;
+let searchResultsContainer = null;
+
+
+// Create the search bar.
+function createSearchUI() {
+
+  const menu = document.getElementById('menu');
+
+  if (!menu) {
+    console.error('Could not find the menu element.');
+    return;
+  }
+
+  const searchContainer = document.createElement('div');
+
+  Object.assign(searchContainer.style, {
+    position: 'relative',
+    marginBottom: '12px',
+    paddingBottom: '10px',
+    borderBottom: '1px solid #ddd'
+  });
+
+
+  // SEARCH INPUT
+  searchInput = document.createElement('input');
+
+  searchInput.type = 'search';
+  searchInput.placeholder = 'Search map attributes...';
+
+  Object.assign(searchInput.style, {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '9px 10px',
+    border: '1px solid #bbb',
+    borderRadius: '5px',
+    fontSize: '13px'
+  });
+
+
+  // SEARCH RESULTS
+  searchResultsContainer = document.createElement('div');
+
+  Object.assign(searchResultsContainer.style, {
+    display: 'none',
+    position: 'absolute',
+    top: '100%',
+    left: '0',
+    right: '0',
+    maxHeight: '260px',
+    overflowY: 'auto',
+    background: '#fff',
+    border: '1px solid #ccc',
+    borderRadius: '5px',
+    boxShadow: '0 3px 8px rgba(0,0,0,0.2)',
+    zIndex: '1000'
+  });
+
+  searchContainer.appendChild(searchInput);
+  searchContainer.appendChild(searchResultsContainer);
+
+  // Insert the search bar above the layer menu.
+  menu.insertBefore(searchContainer, menu.firstChild);
+
+
+  // Search whenever the user types.
+  searchInput.addEventListener('input', () => {
+    searchMap(searchInput.value);
+  });
+
+
+  // Hide results when clicking elsewhere.
+  document.addEventListener('click', event => {
+
+    if (!searchContainer.contains(event.target)) {
+      searchResultsContainer.style.display = 'none';
+    }
+
+  });
+
+
+  // Reopen results when the input receives focus.
+  searchInput.addEventListener('focus', () => {
+
+    if (searchInput.value.trim()) {
+      searchMap(searchInput.value);
+    }
+
+  });
+
+}
+
+
+// Search all attributes in all loaded GeoJSON layers.
+function searchMap(query) {
+
+  searchResultsContainer.innerHTML = '';
+
+  const searchTerm = normalizeSearchText(query.trim());
+
+  if (!searchTerm) {
+    searchResultsContainer.style.display = 'none';
+    return;
+  }
+
+  const results = [];
+
+
+  // Search every configured layer.
+  for (const layer of layerConfigs) {
+
+    const geojson = loadedGeoJSON[layer.id];
+
+    if (!geojson || !Array.isArray(geojson.features)) {
+      continue;
+    }
+
+
+    // Search every feature in the layer.
+    geojson.features.forEach((feature, featureIndex) => {
+
+      const properties = feature.properties || {};
+
+      let matchingAttributes = [];
+
+      // Search every attribute.
+      for (const [key, value] of Object.entries(properties)) {
+
+        if (value === null || value === undefined) {
+          continue;
+        }
+
+        const text = typeof value === 'object'
+          ? JSON.stringify(value)
+          : String(value);
+
+        if (normalizeSearchText(text).includes(searchTerm)) {
+          matchingAttributes.push(key);
+        }
+
+      }
+
+
+      // Add matching features to the results.
+      if (matchingAttributes.length > 0) {
+
+        results.push({
+          layer,
+          feature,
+          featureIndex,
+          matchingAttributes
+        });
+
+      }
+
+    });
+
+  }
+
+
+  // No results found.
+  if (results.length === 0) {
+
+    const noResults = document.createElement('div');
+
+    noResults.innerText = 'No matching features found.';
+
+    Object.assign(noResults.style, {
+      padding: '10px',
+      color: '#777',
+      fontSize: '12px'
+    });
+
+    searchResultsContainer.appendChild(noResults);
+    searchResultsContainer.style.display = 'block';
+
+    return;
+  }
+
+
+  // Show the number of matches.
+  const resultCount = document.createElement('div');
+
+  resultCount.innerText =
+    `${results.length} matching feature(s)`;
+
+  Object.assign(resultCount.style, {
+    padding: '8px 10px',
+    fontSize: '11px',
+    color: '#666',
+    borderBottom: '1px solid #eee'
+  });
+
+  searchResultsContainer.appendChild(resultCount);
+
+
+  // Display a maximum of 10 results.
+  const displayedResults = results.slice(0, MAX_SEARCH_RESULTS);
+
+
+  displayedResults.forEach(result => {
+
+    const { layer, feature, featureIndex, matchingAttributes } = result;
+
+    const properties = feature.properties || {};
+
+
+    // Choose a useful display name.
+    const preferredFields = [
+      'name',
+      'Name',
+      'title',
+      'Title',
+      'River',
+      'Name_en'
+    ];
+
+    let displayName = null;
+
+    for (const field of preferredFields) {
+
+      if (properties[field] !== undefined &&
+          properties[field] !== null &&
+          properties[field] !== '') {
+
+        displayName = properties[field];
+        break;
+
+      }
+
+    }
+
+
+    // If there is no name, use the first matching attribute.
+    if (!displayName) {
+
+      const firstMatchingField = matchingAttributes[0];
+
+      displayName = properties[firstMatchingField];
+
+    }
+
+
+    const resultButton = document.createElement('button');
+
+    resultButton.type = 'button';
+
+    Object.assign(resultButton.style, {
+      display: 'block',
+      width: '100%',
+      textAlign: 'left',
+      padding: '9px 10px',
+      border: 'none',
+      borderBottom: '1px solid #eee',
+      background: '#fff',
+      cursor: 'pointer'
+    });
+
+
+    const resultTitle = document.createElement('div');
+
+    resultTitle.innerText = String(displayName);
+
+    Object.assign(resultTitle.style, {
+      fontWeight: 'bold',
+      fontSize: '12px',
+      color: '#222'
+    });
+
+
+    const resultDescription = document.createElement('div');
+
+    resultDescription.innerText =
+      `${layer.id} · Matched: ${matchingAttributes.join(', ')}`;
+
+    Object.assign(resultDescription.style, {
+      fontSize: '10px',
+      color: '#777',
+      marginTop: '3px'
+    });
+
+
+    resultButton.appendChild(resultTitle);
+    resultButton.appendChild(resultDescription);
+
+
+    // Highlight the result on hover.
+    resultButton.addEventListener('mouseenter', () => {
+      resultButton.style.background = '#f2f2f2';
+    });
+
+    resultButton.addEventListener('mouseleave', () => {
+      resultButton.style.background = '#fff';
+    });
+
+
+    // Select the feature when clicked.
+    resultButton.addEventListener('click', () => {
+
+      selectSearchResult(result);
+
+      searchResultsContainer.style.display = 'none';
+
+    });
+
+
+    searchResultsContainer.appendChild(resultButton);
+
+  });
+
+
+  if (results.length > MAX_SEARCH_RESULTS) {
+
+    const moreResults = document.createElement('div');
+
+    moreResults.innerText =
+      `Showing first ${MAX_SEARCH_RESULTS} of ${results.length} results.`;
+
+    Object.assign(moreResults.style, {
+      padding: '8px 10px',
+      fontSize: '11px',
+      color: '#777'
+    });
+
+    searchResultsContainer.appendChild(moreResults);
+
+  }
+
+
+  searchResultsContainer.style.display = 'block';
+
+}
+
+
+// -------------------------
+// SELECT SEARCH RESULT
+// -------------------------
+
+function selectSearchResult(result) {
+
+  const {
+    layer,
+    feature,
+    featureIndex
+  } = result;
+
+  const mapLayerId = `${layer.id}-layer`;
+
+
+  // Make sure the layer is visible.
+  toggleLayerAndLabels(mapLayerId, true);
+
+
+  // If this is a categorized layer, activate the
+  // category corresponding to the selected feature.
+  if (layer.filters?.category) {
+
+    const filterKey = layer.legend?.filterKey || layer.id;
+
+    const activeCategories = getCategoryState(filterKey);
+
+    const propertyName = layer.filters.property || 'Type';
+
+    const category = feature.properties?.[propertyName];
+
+    if (category !== undefined && category !== null) {
+
+      activeCategories.add(String(category));
+
+      applyCategoryFilter(layer);
+
+    }
+
+  }
+
+
+  // Clear the previous selection.
+  if (selectedFeature) {
+
+    map.setFeatureState(selectedFeature, {
+      selected: false
+    });
+
+  }
+
+
+  // MapLibre generateId uses the feature's position
+  // in the GeoJSON FeatureCollection.
+  const newSelection = {
+    source: layer.id,
+    id: featureIndex
+  };
+
+
+  // Highlight the selected feature.
+  map.setFeatureState(newSelection, {
+    selected: true
+  });
+
+  selectedFeature = newSelection;
+
+
+  // Zoom to the selected feature.
+  zoomToFeature(feature);
+
+
+  // Open the metadata popup.
+  showSearchPopup(layer, feature);
+
+
+  // Clear the search text.
+  if (searchInput) {
+    searchInput.value = '';
+  }
+
+}
+
+
+// -------------------------
+// ZOOM TO FEATURE
+// -------------------------
+
+function zoomToFeature(feature) {
+
+  if (!feature.geometry) return;
+
+  const coordinates = [];
+
+
+  // Recursively collect all coordinate pairs.
+  function collectCoordinates(value) {
+
+    if (!Array.isArray(value)) return;
+
+    if (
+      value.length >= 2 &&
+      typeof value[0] === 'number' &&
+      typeof value[1] === 'number'
+    ) {
+
+      coordinates.push(value);
+      return;
+
+    }
+
+    value.forEach(collectCoordinates);
+
+  }
+
+
+  collectCoordinates(feature.geometry.coordinates);
+
+  if (coordinates.length === 0) return;
+
+
+  const bounds = new maplibregl.LngLatBounds();
+
+  coordinates.forEach(coord => {
+    bounds.extend([coord[0], coord[1]]);
+  });
+
+
+  // Points need a specific zoom level.
+  if (feature.geometry.type === 'Point') {
+
+    map.flyTo({
+      center: coordinates[0],
+      zoom: Math.max(map.getZoom(), 12),
+      speed: 1.2
+    });
+
+    return;
+
+  }
+
+
+  // Fit lines and polygons into the map view.
+  map.fitBounds(bounds, {
+    padding: 80,
+    maxZoom: 14,
+    duration: 1200
+  });
+
+}
+
+
+// -------------------------
+// SEARCH RESULT POPUP
+// -------------------------
+
+function showSearchPopup(layer, feature) {
+
+  const properties = feature.properties || {};
+
+  const fields = layer.popupFields || [];
+
+  let html = `
+    <div style="
+      font-family:sans-serif;
+      font-size:12px;
+      max-width:250px;
+    ">
+  `;
+
+
+  if (fields.length === 0) {
+
+    html += `<i>No attributes available</i>`;
+
+  } else {
+
+    for (const key of fields) {
+
+      const value = properties[key];
+
+      if (
+        value === null ||
+        value === undefined ||
+        value === ''
+      ) {
+        continue;
+      }
+
+      html += `
+        <div>
+          <b>${key}:</b> ${escapeHTML(String(value))}
+        </div>
+      `;
+
+    }
+
+  }
+
+
+  html += '</div>';
+
+
+  const coordinates = [];
+
+  function collectCoordinates(value) {
+
+    if (!Array.isArray(value)) return;
+
+    if (
+      value.length >= 2 &&
+      typeof value[0] === 'number' &&
+      typeof value[1] === 'number'
+    ) {
+
+      coordinates.push(value);
+      return;
+
+    }
+
+    value.forEach(collectCoordinates);
+
+  }
+
+
+  collectCoordinates(feature.geometry.coordinates);
+
+  if (coordinates.length === 0) return;
+
+
+  // Use the centre of the feature's bounding box.
+  const bounds = new maplibregl.LngLatBounds();
+
+  coordinates.forEach(coord => {
+    bounds.extend([coord[0], coord[1]]);
+  });
+
+
+  new maplibregl.Popup()
+    .setLngLat(bounds.getCenter())
+    .setHTML(html)
+    .addTo(map);
+
+}
+
+
+// Escape attribute values before inserting them into popup HTML.
+function escapeHTML(value) {
+
+  return value.replace(/[&<>"']/g, character => {
+
+    const entities = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#039;'
+    };
+
+    return entities[character];
+
+  });
+
+}
+
+// -------------------------
 // MAP LOAD
 // -------------------------
 
-let selectedFeature = null;
-
 map.on('load', async () => {
   try {
+
     // Create the floating legend.
     createLegend();
 
+    // Create the map search bar.
+    createSearchUI();
+
     for (const layer of layerConfigs) {
       const data = await loadJSON(layer.source.data);
+
+      // Store the data so the search function can access it.
+      loadedGeoJSON[layer.id] = data;
 
       map.addSource(layer.id, {
         type: 'geojson',
