@@ -1,10 +1,12 @@
 
-// to run: python -m http.server
-// to open: http://localhost:8000
-
 // -------------------------
 // LAYER CONFIGURATION
 // -------------------------
+// To add a future layer:
+// 1. Add its map configuration here.
+// 2. Add a "legend" configuration describing its appearance.
+// The legend is generated automatically from this configuration.
+
 const layerConfigs = [
   {
     id: 'elevation',
@@ -31,9 +33,28 @@ const layerConfigs = [
       'fill-opacity': 1.0
     },
     popupFields: ['Elevation'],
-    labelField: null
-  },
+    labelField: null,
 
+    // LEGEND CONFIGURATION
+    legend: {
+      title: 'Elevation',
+      type: 'discrete',
+      unit: 'm',
+      stops: [
+        { value: -5, label: '< 0', color: '#67C1BF' },
+        { value: 0, label: '0–5', color: '#ABD29B' },
+        { value: 5, label: '5–100', color: '#ABD29B' },
+        { value: 100, label: '100–200', color: '#DAE49B' },
+        { value: 200, label: '200–500', color: '#FFF9C7' },
+        { value: 500, label: '500–1000', color: '#FEE697' },
+        { value: 1000, label: '1000–1500', color: '#FED27B' },
+        { value: 1500, label: '1500–2000', color: '#FABE5E' },
+        { value: 2000, label: '2000–3000', color: '#F8A942' },
+        { value: 3000, label: '> 3000', color: '#F29200' }
+      ]
+    }
+  },
+  
   {
     id: 'parks',
     group: 'Physical Geography',
@@ -45,7 +66,14 @@ const layerConfigs = [
       'fill-opacity': 0.4
     },
     popupFields: ['Name'],
-    labelField: 'name'
+    labelField: 'name',
+
+    legend: {
+      title: 'Parks',
+      type: 'swatch',
+      symbol: 'area',
+      color: '#114413'
+    }
   },
 
   {
@@ -59,7 +87,14 @@ const layerConfigs = [
       'line-width': 2
     },
     popupFields: ['River', 'Catchment', 'Length'],
-    labelField: 'name'
+    labelField: 'name',
+
+    legend: {
+      title: 'Rivers',
+      type: 'line',
+      color: '#1E88E5',
+      width: 3
+    }
   },
 
   {
@@ -97,6 +132,37 @@ const layerConfigs = [
     labelField: 'name',
     filters: {
       category: ['City', 'Village', 'Peak', 'Structure']
+    },
+
+    legend: {
+      title: 'Points of interest',
+      type: 'categories',
+      items: [
+        {
+          label: 'City',
+          categories: ['City'],
+          color: '#e53935',
+          symbol: 'circle'
+        },
+        {
+          label: 'Village',
+          categories: ['Village'],
+          color: '#e53935',
+          symbol: 'circle'
+        },
+        {
+          label: 'Peak',
+          categories: ['Peak'],
+          color: '#2b2b2b',
+          symbol: 'circle'
+        },
+        {
+          label: 'Structure',
+          categories: ['Structure'],
+          color: '#673ab7',
+          symbol: 'circle'
+        }
+      ]
     }
   },
 
@@ -111,13 +177,22 @@ const layerConfigs = [
       'line-width': 2
     },
     popupFields: [],
-    labelField: null
+    labelField: null,
+
+    legend: {
+      title: 'Outline',
+      type: 'line',
+      color: '#000000',
+      width: 2
+    }
   }
 ];
+
 
 // -------------------------
 // MAP
 // -------------------------
+
 const map = new maplibregl.Map({
   container: 'map',
   style: {
@@ -137,9 +212,11 @@ const map = new maplibregl.Map({
   zoom: 7
 });
 
+
 // -------------------------
 // LOAD GEOJSON
 // -------------------------
+
 async function loadJSON(path) {
   const res = await fetch(path);
 
@@ -150,16 +227,393 @@ async function loadJSON(path) {
   return res.json();
 }
 
+
+// -------------------------
+// LEGEND
+// -------------------------
+
+let legendPanel = null;
+let legendContent = null;
+let legendCollapsed = false;
+
+
+// Create the floating legend panel.
+function createLegend() {
+  const mapContainer = map.getContainer();
+
+  legendPanel = document.createElement('div');
+
+  Object.assign(legendPanel.style, {
+    position: 'absolute',
+    right: '12px',
+    bottom: '30px',
+    zIndex: '5',
+    width: '230px',
+    maxWidth: 'calc(100% - 24px)',
+    maxHeight: '50%',
+    overflowY: 'auto',
+    background: 'rgba(255, 255, 255, 0.95)',
+    border: '1px solid #ccc',
+    borderRadius: '6px',
+    boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
+    fontFamily: 'sans-serif',
+    fontSize: '12px',
+    color: '#222'
+  });
+
+  // LEGEND HEADER
+  const header = document.createElement('div');
+
+  Object.assign(header.style, {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '9px 10px',
+    borderBottom: '1px solid #ddd',
+    fontWeight: 'bold',
+    position: 'sticky',
+    top: '0',
+    background: '#fff',
+    cursor: 'default'
+  });
+
+  const title = document.createElement('span');
+  title.innerText = 'Legend';
+
+  const collapseButton = document.createElement('button');
+  collapseButton.type = 'button';
+  collapseButton.innerText = '−';
+  collapseButton.title = 'Collapse legend';
+  collapseButton.setAttribute('aria-expanded', 'true');
+
+  Object.assign(collapseButton.style, {
+    border: 'none',
+    background: 'none',
+    fontSize: '18px',
+    lineHeight: '16px',
+    cursor: 'pointer',
+    padding: '0 3px',
+    color: '#333'
+  });
+
+  collapseButton.onclick = () => {
+    legendCollapsed = !legendCollapsed;
+
+    legendContent.style.display = legendCollapsed ? 'none' : 'block';
+    collapseButton.innerText = legendCollapsed ? '+' : '−';
+    collapseButton.title = legendCollapsed ? 'Expand legend' : 'Collapse legend';
+    collapseButton.setAttribute(
+      'aria-expanded',
+      String(!legendCollapsed)
+    );
+
+    header.style.borderBottom = legendCollapsed ? 'none' : '1px solid #ddd';
+  };
+
+  header.appendChild(title);
+  header.appendChild(collapseButton);
+
+  // LEGEND CONTENT
+  legendContent = document.createElement('div');
+
+  Object.assign(legendContent.style, {
+    padding: '10px',
+    display: 'block'
+  });
+
+  legendPanel.appendChild(header);
+  legendPanel.appendChild(legendContent);
+
+  mapContainer.appendChild(legendPanel);
+}
+
+
+// Create a heading for an individual visible layer.
+function createLegendHeading(title) {
+  const heading = document.createElement('div');
+  heading.innerText = title;
+
+  Object.assign(heading.style, {
+    fontWeight: 'bold',
+    marginTop: '7px',
+    marginBottom: '6px'
+  });
+
+  return heading;
+}
+
+
+// Create one legend entry.
+// Supported types: discrete, gradient, swatch, line, circle.
+function createLegendItem(item) {
+  const row = document.createElement('div');
+
+  Object.assign(row.style, {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '9px',
+    marginBottom: '6px',
+    minHeight: '16px'
+  });
+
+  const symbol = document.createElement('span');
+
+  Object.assign(symbol.style, {
+    display: 'inline-block',
+    flexShrink: '0'
+  });
+
+  if (item.type === 'swatch') {
+    Object.assign(symbol.style, {
+      width: '17px',
+      height: '13px',
+      background: item.color,
+      opacity: item.opacity ?? 1,
+      border: '1px solid rgba(0,0,0,0.35)',
+      borderRadius: item.symbol === 'circle' ? '50%' : '2px'
+    });
+
+  } else if (item.type === 'line') {
+    Object.assign(symbol.style, {
+      width: '19px',
+      height: '0',
+      borderTop: `${item.width || 2}px solid ${item.color}`
+    });
+
+  } else if (item.type === 'circle') {
+    Object.assign(symbol.style, {
+      width: '9px',
+      height: '9px',
+      background: item.color,
+      border: '0.5px solid #000',
+      borderRadius: '50%'
+    });
+  }
+
+  const label = document.createElement('span');
+  label.innerText = item.label;
+
+  row.appendChild(symbol);
+  row.appendChild(label);
+
+  return row;
+}
+
+
+// Create a gradient legend.
+function createGradientLegend(config) {
+  const wrapper = document.createElement('div');
+
+  const gradient = document.createElement('div');
+
+  const gradientStops = config.stops
+    .map(stop => `${stop.color} ${getGradientPosition(stop.value, config.stops)}%`)
+    .join(', ');
+
+  Object.assign(gradient.style, {
+    height: '13px',
+    width: '100%',
+    border: '1px solid rgba(0,0,0,0.25)',
+    borderRadius: '2px',
+    background: `linear-gradient(to right, ${gradientStops})`
+  });
+
+  const labels = document.createElement('div');
+
+  Object.assign(labels.style, {
+    display: 'flex',
+    justifyContent: 'space-between',
+    marginTop: '3px',
+    fontSize: '10px',
+    color: '#555'
+  });
+
+  const firstValue = config.stops[0].value;
+  const lastValue = config.stops[config.stops.length - 1].value;
+
+  const minLabel = document.createElement('span');
+  minLabel.innerText = `${firstValue} ${config.unit || ''}`.trim();
+
+  const maxLabel = document.createElement('span');
+  maxLabel.innerText = `${lastValue} ${config.unit || ''}`.trim();
+
+  labels.appendChild(minLabel);
+  labels.appendChild(maxLabel);
+
+  wrapper.appendChild(gradient);
+  wrapper.appendChild(labels);
+
+  return wrapper;
+}
+
+// Create a discrete legend with separate colour classes.
+function createDiscreteLegend(config) {
+  const wrapper = document.createElement('div');
+
+  config.stops.forEach((stop, index) => {
+    const row = document.createElement('div');
+
+    Object.assign(row.style, {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '9px',
+      marginBottom: '5px',
+      minHeight: '16px'
+    });
+
+    const symbol = document.createElement('span');
+
+    Object.assign(symbol.style, {
+      display: 'inline-block',
+      width: '17px',
+      height: '13px',
+      flexShrink: '0',
+      background: stop.color,
+      border: '1px solid rgba(0,0,0,0.35)',
+      borderRadius: '2px'
+    });
+
+    const label = document.createElement('span');
+
+    // Use an explicit label if provided.
+    // Otherwise, derive a range from the current and next stop.
+    let rangeLabel = stop.label;
+
+    if (!rangeLabel) {
+      if (index < config.stops.length - 1) {
+        rangeLabel = `${stop.value}–${config.stops[index + 1].value}`;
+      } else {
+        rangeLabel = `≥ ${stop.value}`;
+      }
+    }
+
+    label.innerText = `${rangeLabel} ${config.unit || ''}`.trim();
+
+    row.appendChild(symbol);
+    row.appendChild(label);
+    wrapper.appendChild(row);
+  });
+
+  return wrapper;
+}
+
+// Calculate the position of each gradient stop.
+// This keeps the gradient proportions consistent with the map style.
+function getGradientPosition(value, stops) {
+  const min = stops[0].value;
+  const max = stops[stops.length - 1].value;
+
+  if (max === min) return 0;
+
+  return ((value - min) / (max - min)) * 100;
+}
+
+
+// Update the legend based on currently visible map layers.
+function updateLegend() {
+  if (!legendContent) return;
+
+  legendContent.innerHTML = '';
+
+  let hasVisibleLegend = false;
+
+  for (const layer of layerConfigs) {
+    const mapLayerId = `${layer.id}-layer`;
+
+    if (!map.getLayer(mapLayerId)) continue;
+
+    const visibility = map.getLayoutProperty(mapLayerId, 'visibility');
+
+    if (visibility !== 'visible') continue;
+    if (!layer.legend) continue;
+
+    const legend = layer.legend;
+
+    // For categorized layers, only show active categories.
+    if (legend.type === 'categories') {
+      const activeItems = legend.items.filter(item =>
+        item.categories.some(category =>
+          poiState.activeCategories.has(category)
+        )
+      );
+
+      if (activeItems.length === 0) continue;
+
+      legendContent.appendChild(createLegendHeading(legend.title));
+
+      for (const item of activeItems) {
+        legendContent.appendChild(createLegendItem({
+          type: item.symbol === 'circle' ? 'circle' : 'swatch',
+          label: item.label,
+          color: item.color
+        }));
+      }
+
+      hasVisibleLegend = true;
+      continue;
+    }
+
+    legendContent.appendChild(createLegendHeading(legend.title));
+
+    if (legend.type === 'gradient') {
+      legendContent.appendChild(createGradientLegend(legend));
+
+    } else if (legend.type === 'discrete') {
+      legendContent.appendChild(createDiscreteLegend(legend));
+
+    } else if (legend.type === 'swatch') {
+      legendContent.appendChild(createLegendItem({
+        type: 'swatch',
+        label: legend.label || legend.title,
+        color: legend.color,
+        opacity: legend.opacity,
+        symbol: legend.symbol
+      }));
+
+    } else if (legend.type === 'line') {
+      legendContent.appendChild(createLegendItem({
+        type: 'line',
+        label: legend.label || legend.title,
+        color: legend.color,
+        width: legend.width
+      }));
+
+    } else if (legend.type === 'circle') {
+      legendContent.appendChild(createLegendItem({
+        type: 'circle',
+        label: legend.label || legend.title,
+        color: legend.color
+      }));
+    }
+
+    hasVisibleLegend = true;
+  }
+
+  if (!hasVisibleLegend) {
+    const emptyMessage = document.createElement('div');
+    emptyMessage.innerText = 'No visible layers with a legend.';
+    emptyMessage.style.color = '#777';
+    emptyMessage.style.fontStyle = 'italic';
+
+    legendContent.appendChild(emptyMessage);
+  }
+}
+
+
 // -------------------------
 // TOGGLE LAYER VISIBILITY
 // -------------------------
+
 function toggleLayer(layerId, visible) {
+  if (!map.getLayer(layerId)) return;
+
   map.setLayoutProperty(
     layerId,
     'visibility',
     visible ? 'visible' : 'none'
   );
 }
+
 
 function toggleLayerAndLabels(layerId, visible) {
   toggleLayer(layerId, visible);
@@ -169,18 +623,24 @@ function toggleLayerAndLabels(layerId, visible) {
   if (map.getLayer(labelLayer)) {
     toggleLayer(labelLayer, visible);
   }
+
+  updateLegend();
 }
+
 
 // -------------------------
 // POI STATE
 // -------------------------
+
 const poiState = {
   activeCategories: new Set()
 };
 
+
 // -------------------------
 // APPLY POI FILTER
 // -------------------------
+
 function applyPOIFilter() {
   const cats = Array.from(poiState.activeCategories);
 
@@ -196,11 +656,14 @@ function applyPOIFilter() {
   ]);
 }
 
+
 // -------------------------
 // GROUPED LAYER MENU
 // -------------------------
+
 const menuGroups = {};
 const groupControls = {};
+
 
 function createGroup(groupName) {
   const menu = document.getElementById('menu');
@@ -210,10 +673,13 @@ function createGroup(groupName) {
 
   // GROUP HEADER
   const header = document.createElement('div');
-  header.style.display = 'flex';
-  header.style.alignItems = 'center';
-  header.style.gap = '6px';
-  header.style.cursor = 'pointer';
+
+  Object.assign(header.style, {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '6px',
+    cursor: 'pointer'
+  });
 
   const arrow = document.createElement('span');
   arrow.innerText = '▼';
@@ -248,11 +714,10 @@ function createGroup(groupName) {
   masterRow.appendChild(masterCheckbox);
   masterRow.appendChild(masterLabel);
 
-  // Store controls belonging to this group
   groupControls[groupName] = [];
 
-  // Only the group checkbox controls the child controls.
-  // Individual child changes do not affect this checkbox.
+  // The group checkbox controls its children.
+  // Individual child changes do not update this checkbox.
   masterCheckbox.onchange = () => {
     const enabled = masterCheckbox.checked;
 
@@ -271,16 +736,24 @@ function createGroup(groupName) {
   menuGroups[groupName] = submenu;
 }
 
+
 // -------------------------
 // REGISTER GROUP CONTROL
 // -------------------------
+
 function registerGroupControl(groupName, callback) {
+  if (!groupControls[groupName]) {
+    groupControls[groupName] = [];
+  }
+
   groupControls[groupName].push(callback);
 }
+
 
 // -------------------------
 // STANDARD LAYER TOGGLE
 // -------------------------
+
 function createLayerToggle(layerId, label, layerVisible, groupName) {
   const container = document.createElement('div');
 
@@ -307,35 +780,46 @@ function createLayerToggle(layerId, label, layerVisible, groupName) {
   });
 }
 
+
 // -------------------------
 // POI FILTER MENU
 // -------------------------
+
 function createPOIFilterUI(layerConfig) {
   const wrapper = document.createElement('div');
   wrapper.style.marginTop = '4px';
 
   // POI HEADER
   const header = document.createElement('div');
-  header.style.display = 'flex';
-  header.style.alignItems = 'center';
-  header.style.gap = '6px';
+
+  Object.assign(header.style, {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '6px'
+  });
 
   const label = document.createElement('span');
   label.innerText = 'POI';
 
   const arrow = document.createElement('button');
   arrow.innerText = '▶';
-  arrow.style.border = 'none';
-  arrow.style.background = 'none';
-  arrow.style.cursor = 'pointer';
+
+  Object.assign(arrow.style, {
+    border: 'none',
+    background: 'none',
+    cursor: 'pointer'
+  });
 
   header.appendChild(label);
   header.appendChild(arrow);
 
   // POI SUBMENU
   const submenu = document.createElement('div');
-  submenu.style.display = 'none';
-  submenu.style.marginLeft = '22px';
+
+  Object.assign(submenu.style, {
+    display: 'none',
+    marginLeft: '22px'
+  });
 
   let open = false;
 
@@ -413,11 +897,16 @@ function createPOIFilterUI(layerConfig) {
   });
 }
 
+
 // -------------------------
 // MAP LOAD
 // -------------------------
+
 map.on('load', async () => {
   try {
+    // Create the floating legend.
+    createLegend();
+
     for (const layer of layerConfigs) {
       const data = await loadJSON(layer.source.data);
 
@@ -463,7 +952,8 @@ map.on('load', async () => {
             'text-field': ['get', layer.labelField],
             'text-size': 12,
             'text-offset': [0, 1.2],
-            'text-anchor': 'top'
+            'text-anchor': 'top',
+            'visibility': layer.visible ? 'visible' : 'none'
           },
           paint: {
             'text-color': '#000',
@@ -474,11 +964,18 @@ map.on('load', async () => {
       }
     }
 
+    // Apply initial POI filter.
+    applyPOIFilter();
+
+    // Draw the initial legend.
+    updateLegend();
+
     console.log('All layers loaded');
 
     // -------------------------
     // POPUPS
     // -------------------------
+
     map.on('click', e => {
       const features = map.queryRenderedFeatures(e.point);
 
@@ -520,6 +1017,7 @@ map.on('load', async () => {
     console.error('MAP ERROR:', err);
   }
 });
+
 
 // to run: python -m http.server
 // to open: http://localhost:8000
