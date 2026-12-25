@@ -1769,6 +1769,30 @@ map.on('load', async () => {
     // Draw the initial legend.
     updateLegend();
 
+    // -------------------------
+    // MAP CURSOR
+    // -------------------------
+
+    // Get the IDs of all configured map layers.
+    const interactiveLayerIds = layerConfigs
+      .map(layer => `${layer.id}-layer`)
+      .filter(id => map.getLayer(id));
+
+    // Show a crosshair when hovering over a map feature.
+    map.on('mousemove', e => {
+      const features = map.queryRenderedFeatures(e.point, {
+        layers: interactiveLayerIds
+      });
+
+      map.getCanvas().style.cursor =
+        features.length > 0 ? 'crosshair' : 'default';
+    });
+
+    // Restore the normal cursor when leaving the map.
+    map.on('mouseleave', () => {
+      map.getCanvas().style.cursor = 'default';
+    });
+
     console.log('All layers loaded');
 
     // -------------------------
