@@ -1698,7 +1698,7 @@ map.on('load', async () => {
         paint['circle-radius'] = [
           'case',
           ['boolean', ['feature-state', 'selected'], false],
-          8,
+          4,
           layer.style['circle-radius']
         ];
 
